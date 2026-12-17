@@ -84,6 +84,16 @@ Tiempo total: ~20 minutos.
 
 ✅ Desde ahora Supabase revisa los sensores **cada 30 minutos, 24/7**.
 
+### 3.6 Contactos por punto (opcional)
+1. **SQL Editor** → **New query** → pega `supabase/contactos_puntos.sql` → **Run**
+   (requiere haber ejecutado antes `proteger_configuracion.sql`).
+2. Vuelve a desplegar la función `vigilante` para que use los contactos.
+3. En la página: **Acceso Administradores → 4 · Contactos por punto** → agrega el
+   nombre y WhatsApp de cada persona (un punto puede tener varias).
+4. Cuando una estación pase a caída confirmada, el aviso a los administradores
+   traerá un enlace por persona que abre WhatsApp con el mensaje listo; lo envías
+   tú desde tu número. También está el botón **Escribir** en esa misma sección.
+
 ---
 
 ## Resumen de URLs finales

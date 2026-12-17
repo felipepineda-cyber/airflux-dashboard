@@ -6,6 +6,9 @@
 // aviso por WhatsApp (CallMeBot) y por correo a TODOS los destinos
 // configurados. Máximo 1 aviso por estación cada REENVIO_H horas
 // (se reinicia cuando el sensor vuelve).
+// En la caída confirmada, si el punto tiene contacto (tabla contactos_puntos),
+// el aviso incluye un enlace wa.me por persona con un mensaje listo para ella:
+// un administrador lo abre y lo envía desde su propio WhatsApp.
 //
 // NOVEDADES (gestión de sensores sin tocar código):
 //  · La red se lee de la tabla `estaciones` (setup.sql, sección A6);
@@ -48,7 +51,41 @@ const DEFAULTS = {
   inmediato: true,
   inmediatoMin: 90,   // minutos sin datos para disparar el aviso inmediato
   plantillaInm: "⚠️ SenFePin: {sitio} (ID {id}) dejó de enviar datos. Último dato: {fecha} ({tiempo}).",
+  // Mensaje para la persona del punto (misma plantilla por defecto que contacto-punto.js)
+  plantillaContacto: "Hola {nombre}, le saludamos de la red de monitoreo SenFePin. " +
+    "Los equipos de monitoreo instalados en su domicilio ({sitio}) dejaron de enviar datos el {fecha} a las {hora}. " +
+    "¿Podría indicarnos si hubo un corte de luz en su casa? " +
+    "Cuando le sea posible, le agradeceríamos revisar que los equipos estén enchufados y encendidos. " +
+    "Muchas gracias por su ayuda.\n\nFelipe Pineda · SenFePin",
 };
+
+/* ---------- Enlace de WhatsApp para la persona de cada punto ----------
+   Copia de las reglas de contacto-punto.js (la función se despliega sola). */
+type Contacto = { nombre: string; telefono: string };
+function normalizarTelefono(tel: string): string {
+  let d = String(tel ?? "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 9 && d.startsWith("9")) d = "56" + d;   // celular chileno sin +56
+  return /^[1-9]\d{9,14}$/.test(d) ? d : "";
+}
+function fechaHoraChile(d: Date): { fecha: string; hora: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).formatToParts(d).map(x => [x.type, x.value]));
+  return { fecha: `${p.day}-${p.month}-${p.year}`, hora: `${p.hour === "24" ? "00" : p.hour}:${p.minute}` };
+}
+/* Línea que se agrega al aviso de los administradores: "" si no hay contacto válido */
+function lineaContacto(c: Contacto | undefined, sitio: string, ultimo: Date | null, plantilla: string): string {
+  const tel = c ? normalizarTelefono(c.telefono) : "";
+  if (!c || !tel) return "";
+  const { fecha, hora } = ultimo ? fechaHoraChile(ultimo) : { fecha: "—", hora: "—" };
+  const nombre = c.nombre.trim();
+  const texto = (nombre ? plantilla : plantilla.replace(/Hola \{nombre\},?/g, "Hola,"))
+    .replaceAll("{nombre}", nombre).replaceAll("{sitio}", sitio)
+    .replaceAll("{fecha}", fecha).replaceAll("{hora}", hora);
+  return `\n\n📲 Preguntar a ${nombre || "la persona del punto"} (${sitio}) si hubo corte de luz — abre WhatsApp con el mensaje listo:\nhttps://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
+}
 
 function haceCuanto(d: Date | null): string {
   if (!d) return "sin datos";
@@ -192,6 +229,7 @@ Deno.serve(async (req) => {
         inmediato: data.inmediato_activo === undefined || data.inmediato_activo === null ? DEFAULTS.inmediato : !!data.inmediato_activo,
         inmediatoMin: Number(data.inmediato_min) || DEFAULTS.inmediatoMin,
         plantillaInm: data.plantilla_inmediata || DEFAULTS.plantillaInm,
+        plantillaContacto: data.plantilla_contacto || DEFAULTS.plantillaContacto,
       };
     }
   } catch (e) { console.warn("config_alertas no disponible, usando defaults:", e); }
@@ -202,6 +240,19 @@ Deno.serve(async (req) => {
     const { data } = await supabase.from("config_destinos").select("*").eq("id", 1).maybeSingle();
     if (data) dst = parsearDestinos(data);
   } catch (e) { console.warn("config_destinos no disponible, usando secretos:", e); }
+
+  // Persona a cargo de cada punto (tabla contactos_puntos, solo administradores)
+  const contactos = new Map<number, Contacto[]>();
+  try {
+    const { data, error } = await supabase.from("contactos_puntos")
+      .select("sitio_n, nombre, telefono").eq("activo", true).order("id");
+    if (error) console.warn("contactos_puntos no disponible (¿falta ejecutar contactos_puntos.sql?):", error.message);
+    for (const c of data ?? []) {
+      const lista = contactos.get(c.sitio_n) ?? [];
+      lista.push({ nombre: c.nombre ?? "", telefono: c.telefono ?? "" });
+      contactos.set(c.sitio_n, lista);
+    }
+  } catch (e) { console.warn("contactos_puntos no disponible:", e); }
 
   for (const s of sitios) {
     // Último dato VÁLIDO del canal: solo cuentan entradas con mediciones
@@ -305,7 +356,9 @@ Deno.serve(async (req) => {
           .replaceAll("{sitio}", s.nombre)
           .replaceAll("{id}", String(s.n))
           .replaceAll("{fecha}", desde)
-          .replaceAll("{tiempo}", haceCuanto(ultimo));
+          .replaceAll("{tiempo}", haceCuanto(ultimo))
+          // caída confirmada: enlace para escribirle a la persona del punto (lo envía un administrador)
+          + (contactos.get(s.n) ?? []).map(c => lineaContacto(c, s.nombre, ultimo, cfg.plantillaContacto)).join("");
         enviados = await enviarAvisos(msg, dst);
         if (enviados > 0) {
           await supabase.from("alertas_enviadas").upsert({
