@@ -38,6 +38,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
 <script src="sitio.js" defer></script>
+<script src="contacto-punto.js"></script>
 <!-- jsPDF + autotable: generación del informe PDF semanal en el navegador -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -872,6 +873,20 @@
   .msj-de { font-size: .85rem; margin: 0 0 .4rem; display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   .msj-correo { color: var(--text-2); word-break: break-all; }
   .msj-txt { font-size: .88rem; line-height: 1.5; color: var(--text); margin: 0 0 .7rem; white-space: normal; overflow-wrap: anywhere; }
+  /* Contactos por punto */
+  .cto-lista { display: flex; flex-direction: column; gap: .7rem; }
+  .cto-punto { padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; gap: .5rem; }
+  .cto-punto.caida { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .cto-sitio { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; font-weight: 600; font-size: .9rem; }
+  .cto-sitio small { font-weight: 400; color: var(--text-3); }
+  .cto-sitio .cto-add { margin-left: auto; }
+  .cto-filas { display: flex; flex-direction: column; gap: .45rem; }
+  .cto-fila { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(9rem, 1fr) auto auto auto; gap: .5rem; align-items: center; }
+  .cto-fila input[type=text], .cto-fila input[type=tel] { min-width: 0; }
+  .cto-fila .c-wa { text-decoration: none; }
+  .cto-fila .btn[aria-disabled=true] { opacity: .45; pointer-events: none; }
+  .cto-vacio { margin: 0; font-size: .8rem; color: var(--text-3); }
+  @media (max-width: 760px) { .cto-fila { grid-template-columns: 1fr 1fr; } }
   .msj-acc { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
   .msj-borrar { margin-left: auto; color: #b91c1c; }
   .ac-detalle > summary { cursor: pointer; list-style: none; }
@@ -1396,9 +1411,10 @@
           <a href="#ac-estadisticas" onclick="acIr(event,'ac-estadisticas')"><b>1</b> Estadísticas</a>
           <a href="#ac-mensajes" onclick="acIr(event,'ac-mensajes')"><b>2</b> Mensajes</a>
           <a href="#ac-destinos" onclick="acIr(event,'ac-destinos')"><b>3</b> Destinatarios</a>
-          <a href="#ac-inmediato" onclick="acIr(event,'ac-inmediato')"><b>4</b> Aviso inmediato</a>
-          <a href="#ac-caida" onclick="acIr(event,'ac-caida')"><b>5</b> Caída confirmada</a>
-          <a href="#ac-semanal" onclick="acIr(event,'ac-semanal')"><b>6</b> Resumen semanal</a>
+          <a href="#ac-contactos" onclick="acIr(event,'ac-contactos')"><b>4</b> Contactos por punto</a>
+          <a href="#ac-inmediato" onclick="acIr(event,'ac-inmediato')"><b>5</b> Aviso inmediato</a>
+          <a href="#ac-caida" onclick="acIr(event,'ac-caida')"><b>6</b> Caída confirmada</a>
+          <a href="#ac-semanal" onclick="acIr(event,'ac-semanal')"><b>7</b> Resumen semanal</a>
         </nav>
 
         <!-- 1 · Estadísticas del sitio (conteos agregados, sin datos personales) -->
@@ -1517,8 +1533,24 @@
         </details>
         </section>
 
+        <!-- 4 · Contactos por punto: la persona a cargo de cada estación -->
+        <section class="ac-sec" id="ac-contactos">
+          <header class="ac-sec-head"><span class="ac-num">4</span><div><h2>Contactos por punto</h2>
+            <p>La persona a cargo de cada estación. Cuando una estación pasa a caída confirmada, el aviso a los administradores trae un enlace que abre WhatsApp con un mensaje ya escrito para esa persona; tú lo revisas y lo envías desde tu número.</p></div>
+            <span class="hint" id="ctoNube"></span></header>
+          <div class="panel"><div class="panel-body">
+            <p class="aviso-priv"><i class="ti ti-shield-check" aria-hidden="true"></i><span>Agrega a una persona solo si aceptó que le escribamos por este motivo. Su nombre y teléfono se guardan en la base de datos de SenFePin (solo administradores) y viajan en el aviso de caída a los administradores. <a href="privacidad.html#destinatarios" target="_blank" rel="noopener">Cómo tratamos estos datos</a>.</span></p>
+            <div id="ctoLista" class="cto-lista"></div>
+            <div class="campo" style="margin-top:1rem">
+              <label for="ctoPlantilla">Mensaje para la persona del punto</label>
+              <textarea id="ctoPlantilla" rows="5" style="width:100%;padding:.6rem .75rem;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:.87rem;resize:vertical" onchange="guardarPlantillaContacto()"></textarea>
+              <div class="ayuda">Puedes usar <code>{nombre}</code>, <code>{sitio}</code>, <code>{fecha}</code> y <code>{hora}</code> (último dato recibido). Déjalo vacío para usar el texto por defecto.</div>
+            </div>
+          </div></div>
+        </section>
+
         <section class="ac-sec" id="ac-inmediato">
-          <header class="ac-sec-head"><span class="ac-num">4</span><div><h2>Aviso inmediato de sensor sin datos</h2>
+          <header class="ac-sec-head"><span class="ac-num">5</span><div><h2>Aviso inmediato de sensor sin datos</h2>
             <p>Un mensaje en cuanto un sensor deja de enviar datos, sin esperar a que la caída se confirme. Llega una sola vez por episodio y se rearma cuando el sensor vuelve.</p></div>
             <span class="hint" id="acNube">Se guardan automáticamente (local + nube)</span></header>
           <div class="panel"><div class="panel-body">
@@ -1547,7 +1579,7 @@
         </section>
 
         <section class="ac-sec" id="ac-caida">
-          <header class="ac-sec-head"><span class="ac-num">5</span><div><h2>Caída confirmada</h2>
+          <header class="ac-sec-head"><span class="ac-num">6</span><div><h2>Caída confirmada</h2>
             <p>Si el sensor sigue sin datos pasado este tiempo se marca como caído (rojo en el panel) y se avisa de nuevo, con recordatorios mientras siga así.</p></div></header>
           <div class="panel"><div class="panel-body">
             <div class="form-grid">
@@ -1572,7 +1604,7 @@
         </section>
 
         <section class="ac-sec" id="ac-semanal">
-          <header class="ac-sec-head"><span class="ac-num">6</span><div><h2>Resumen semanal</h2>
+          <header class="ac-sec-head"><span class="ac-num">7</span><div><h2>Resumen semanal</h2>
             <p>Un informe por correo con el estado y la disponibilidad de la red durante los últimos 7 días.</p></div></header>
         <div class="panel">
           <div class="panel-head">
@@ -1970,6 +2002,7 @@ function pintarVista() {
     pintarQuienAdmin();
     cargarEstadisticasSitio();
     cargarMensajes();
+    cargarContactos();
   } else if (vistaActual === "descargas") {
     dcInit();
   } else if (vistaActual === "variacion") {
@@ -2952,6 +2985,124 @@ async function cargarEstadisticasSitio() {
 /* ================== MENSAJES DE CONTACTO (solo administradores) ================== */
 let mensajesPendientes = 0;
 const MSJ_TIPOS = { consulta: "Consulta", derechos: "Derechos sobre datos", baja_alertas: "Baja de alertas", error_datos: "Error en los datos" };
+/* ── Contactos por punto (solo administradores) ──
+   Nombre y WhatsApp de las personas a cargo de cada estación (puede haber varias).
+   "Escribir" abre WhatsApp con el mensaje listo; el aviso de caída del vigilante
+   trae el mismo enlace por cada persona activa. */
+let contactosPuntos = [];       // [{ id, sitio_n, nombre, telefono, activo }]
+let plantillaContacto = "";     // vacío = texto por defecto (ContactoPunto.PLANTILLA)
+async function cargarContactos() {
+  const el = $("ctoLista"); if (!el) return;
+  if (!supaCfg || !adminSesion || !window.ContactoPunto) { el.innerHTML = ""; return; }
+  const [{ data, error }, cfg] = await Promise.all([
+    supaCfg.from("contactos_puntos").select("id, sitio_n, nombre, telefono, activo").order("id"),
+    supaCfg.from("config_alertas").select("plantilla_contacto").eq("id", 1).maybeSingle(),
+  ]);
+  if (error) { el.innerHTML = '<p class="est-vacio">Aún no está activo: ejecuta <code>supabase/contactos_puntos.sql</code> en Supabase.</p>'; return; }
+  contactosPuntos = data || [];
+  plantillaContacto = (cfg && cfg.data && cfg.data.plantilla_contacto) || "";
+  $("ctoPlantilla").value = plantillaContacto || ContactoPunto.PLANTILLA;
+  pintarContactos();
+}
+/* Mensaje para una persona del punto, con la fecha y hora del último dato recibido */
+function mensajeContacto(s, nombre) {
+  const u = ultimos[s.n];
+  const { fecha, hora } = u && u.t ? ContactoPunto.fechaHoraChile(u.t) : { fecha: "—", hora: "—" };
+  return ContactoPunto.armarMensaje(plantillaContacto || ContactoPunto.PLANTILLA, { nombre, sitio: s.nombre, fecha, hora });
+}
+/* Deja el botón "Escribir" de una fila con su enlace (o desactivado si falta el número) */
+function enlaceFilaContacto(fila, s) {
+  const a = fila.querySelector(".c-wa");
+  const url = ContactoPunto.enlaceWhatsApp(fila.querySelector(".c-tel").value, mensajeContacto(s, fila.querySelector(".c-nom").value.trim()));
+  a.href = url || "#";
+  if (url) { a.removeAttribute("aria-disabled"); a.removeAttribute("tabindex"); }
+  else { a.setAttribute("aria-disabled", "true"); a.setAttribute("tabindex", "-1"); }
+}
+function filaContactoHTML(s, c) {
+  return `<div class="cto-fila" data-n="${s.n}" data-id="${c.id || ""}">
+      <input type="text" class="c-nom" placeholder="Nombre" aria-label="Nombre del contacto en ${esc(s.nombre)}" value="${esc(c.nombre || "")}" onchange="guardarContacto(this)">
+      <input type="tel" class="c-tel" placeholder="+56912345678" aria-label="WhatsApp del contacto en ${esc(s.nombre)}" value="${esc(c.telefono || "")}" onchange="guardarContacto(this)">
+      <label class="switch" title="Incluir su enlace en los avisos de caída"><input type="checkbox" class="c-act" aria-label="Incluir a este contacto en los avisos de ${esc(s.nombre)}" ${c.activo !== false ? "checked" : ""} onchange="guardarContacto(this)"><span class="slider"></span></label>
+      <a class="btn ghost c-wa" target="_blank" rel="noopener"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i> Escribir</a>
+      <button type="button" class="btn-x" title="Quitar contacto" aria-label="Quitar contacto" onclick="quitarContacto(this)">✕</button>
+    </div>`;
+}
+function pintarContactos() {
+  const el = $("ctoLista"); if (!el) return;
+  el.innerHTML = SITIOS.map(s => {
+    const caida = estadoSitio(s.n).estado === "off";
+    const filas = contactosPuntos.filter(c => c.sitio_n === s.n).map(c => filaContactoHTML(s, c)).join("");
+    return `<div class="cto-punto${caida ? " caida" : ""}" data-n="${s.n}">
+      <div class="cto-sitio">${esc(s.nombre)} <small>${caida ? "⚠️ Sin datos ahora" : "En línea"}</small>
+        <button type="button" class="btn ghost cto-add" onclick="agregarContacto(${s.n})">➕ Añadir contacto</button></div>
+      <div class="cto-filas">${filas || '<p class="cto-vacio">Sin contactos.</p>'}</div>
+    </div>`;
+  }).join("");
+  el.querySelectorAll(".cto-fila").forEach(f => enlaceFilaContacto(f, SITIOS.find(x => x.n === +f.dataset.n)));
+}
+function agregarContacto(n) {
+  const bloque = document.querySelector(`.cto-punto[data-n="${n}"] .cto-filas`);
+  const s = SITIOS.find(x => x.n === n);
+  if (!bloque || !s) return;
+  const vacio = bloque.querySelector(".cto-vacio"); if (vacio) vacio.remove();
+  bloque.insertAdjacentHTML("beforeend", filaContactoHTML(s, { activo: true }));
+  const fila = bloque.lastElementChild;
+  enlaceFilaContacto(fila, s);
+  fila.querySelector(".c-nom").focus();
+}
+function avisoContactos(texto, ok) {
+  const nube = $("ctoNube"); if (!nube) return;
+  nube.textContent = texto; nube.style.color = ok ? "var(--ok)" : "var(--warn)";
+}
+/* Guarda una fila; los guardados de una misma fila van en orden (evita insertar dos veces) */
+function guardarContacto(campo) {
+  const fila = campo.closest(".cto-fila"); if (!fila) return;
+  fila._cola = (fila._cola || Promise.resolve()).then(() => guardarFilaContacto(fila));
+  return fila._cola;
+}
+async function guardarFilaContacto(fila) {
+  const s = fila && SITIOS.find(x => x.n === +fila.dataset.n);
+  if (!s || !supaCfg) return;
+  enlaceFilaContacto(fila, s);
+  const tel = fila.querySelector(".c-tel").value.trim();
+  const nombre = fila.querySelector(".c-nom").value.trim();
+  if (tel && !ContactoPunto.normalizarTelefono(tel)) { avisoContactos("⚠️ Revisa el número: usa el formato +56912345678", false); return; }
+  if (!fila.dataset.id && !tel && !nombre) return;   // fila nueva aún vacía: nada que guardar
+  const reg = { sitio_n: s.n, nombre, telefono: tel, activo: fila.querySelector(".c-act").checked, updated_at: new Date().toISOString() };
+  const consulta = fila.dataset.id
+    ? supaCfg.from("contactos_puntos").update(reg).eq("id", +fila.dataset.id).select("id").single()
+    : supaCfg.from("contactos_puntos").insert(reg).select("id").single();
+  const { data, error } = await consulta;
+  if (error) { avisoContactos("⚠️ No se pudo guardar el contacto", false); return; }
+  fila.dataset.id = data.id;
+  const previo = contactosPuntos.findIndex(c => c.id === data.id);
+  if (previo >= 0) contactosPuntos[previo] = { id: data.id, ...reg }; else contactosPuntos.push({ id: data.id, ...reg });
+  avisoContactos("☁️ Contacto guardado — el vigilante lo usará en el próximo aviso de caída", true);
+}
+async function quitarContacto(boton) {
+  const fila = boton.closest(".cto-fila"); if (!fila) return;
+  if (fila.dataset.id) {
+    const { error } = await supaCfg.from("contactos_puntos").delete().eq("id", +fila.dataset.id);
+    if (error) { avisoContactos("⚠️ No se pudo quitar el contacto", false); return; }
+    contactosPuntos = contactosPuntos.filter(c => c.id !== +fila.dataset.id);
+  }
+  const bloque = fila.parentElement;
+  fila.remove();
+  if (!bloque.querySelector(".cto-fila")) bloque.innerHTML = '<p class="cto-vacio">Sin contactos.</p>';
+  avisoContactos("☁️ Contacto quitado", true);
+}
+async function guardarPlantillaContacto() {
+  if (!supaCfg) return;
+  const v = $("ctoPlantilla").value.trim();
+  const texto = v === ContactoPunto.PLANTILLA.trim() ? "" : v;   // igual al de por defecto: se guarda vacío
+  const { error } = await supaCfg.from("config_alertas").update({ plantilla_contacto: texto, updated_at: new Date().toISOString() }).eq("id", 1);
+  if (error) { avisoContactos("⚠️ No se pudo guardar el mensaje", false); return; }
+  plantillaContacto = texto;
+  if (!texto) $("ctoPlantilla").value = ContactoPunto.PLANTILLA;
+  document.querySelectorAll(".cto-fila").forEach(f => enlaceFilaContacto(f, SITIOS.find(x => x.n === +f.dataset.n)));
+  avisoContactos("☁️ Mensaje guardado", true);
+}
+
 async function cargarMensajes() {
   const el = $("msjLista"); if (!el) return;
   if (!supaCfg || !adminSesion) { el.innerHTML = ""; return; }
