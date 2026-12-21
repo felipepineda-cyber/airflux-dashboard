@@ -23,6 +23,14 @@
 //   CALLMEBOT_DESTINOS = "+56911111111:apikey1,+56922222222:apikey2"
 //   EMAIL_DESTINOS     = "correo1@dominio.cl,correo2@dominio.cl"
 //   (compatibilidad: CALLMEBOT_PHONE + CALLMEBOT_APIKEY para 1 número)
+//
+// Notificación push al celular con ntfy (opcional, ver GUIA_DESPLIEGUE.md 3.7):
+//   NTFY_TOPIC        = tema difícil de adivinar (los temas de ntfy.sh son públicos)
+//   NTFY_CORREO_PARA  = "correo1@dominio.cl,correo2@dominio.cl" (botón "Correo")
+//   NTFY_CORREO_SALUDO= saludo del correo, ej. "Hola Camila y Felipe:"
+//   NTFY_FIRMA        = firma del correo, ej. "Felipe"
+//   NTFY_SERVIDOR     = (opcional) servidor propio; por defecto https://ntfy.sh
+//   NTFY_TOKEN        = (opcional) token de acceso si el tema está protegido
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -75,16 +83,100 @@ function fechaHoraChile(d: Date): { fecha: string; hora: string } {
   }).formatToParts(d).map(x => [x.type, x.value]));
   return { fecha: `${p.day}-${p.month}-${p.year}`, hora: `${p.hour === "24" ? "00" : p.hour}:${p.minute}` };
 }
-/* Línea que se agrega al aviso de los administradores: "" si no hay contacto válido */
-function lineaContacto(c: Contacto | undefined, sitio: string, ultimo: Date | null, plantilla: string): string {
+/* Enlace wa.me con el mensaje listo para la persona del punto; null si no hay teléfono válido */
+function enlaceWhatsApp(c: Contacto | undefined, sitio: string, ultimo: Date | null, plantilla: string): { nombre: string; url: string } | null {
   const tel = c ? normalizarTelefono(c.telefono) : "";
-  if (!c || !tel) return "";
+  if (!c || !tel) return null;
   const { fecha, hora } = ultimo ? fechaHoraChile(ultimo) : { fecha: "—", hora: "—" };
   const nombre = c.nombre.trim();
   const texto = (nombre ? plantilla : plantilla.replace(/Hola \{nombre\},?/g, "Hola,"))
     .replaceAll("{nombre}", nombre).replaceAll("{sitio}", sitio)
     .replaceAll("{fecha}", fecha).replaceAll("{hora}", hora);
-  return `\n\n📲 Preguntar a ${nombre || "la persona del punto"} (${sitio}) si hubo corte de luz — abre WhatsApp con el mensaje listo:\nhttps://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
+  return { nombre, url: `https://wa.me/${tel}?text=${encodeURIComponent(texto)}` };
+}
+/* Línea que se agrega al aviso de los administradores: "" si no hay contacto válido */
+function lineaContacto(c: Contacto | undefined, sitio: string, ultimo: Date | null, plantilla: string): string {
+  const e = enlaceWhatsApp(c, sitio, ultimo, plantilla);
+  if (!e) return "";
+  return `\n\n📲 Preguntar a ${e.nombre || "la persona del punto"} (${sitio}) si hubo corte de luz — abre WhatsApp con el mensaje listo:\n${e.url}`;
+}
+
+/* ---------- Notificación push al iPhone con ntfy ----------
+   La app ntfy (gratis, App Store) recibe la alerta al instante y muestra
+   botones: uno abre el correo ya escrito para el equipo y otro abre
+   WhatsApp con el mensaje listo para la persona del punto. Nada se envía
+   solo: el administrador revisa y toca "enviar".
+   Sin NTFY_TOPIC no se hace nada (queda desactivado).                    */
+type AvisoPush = {
+  sitio: string; id: number; ultimo: Date | null;
+  confirmada: boolean;          // false = aviso inmediato · true = caída confirmada
+  contactos: Contacto[]; plantillaContacto: string;
+};
+function armarNotificacionNtfy(a: AvisoPush, env: (k: string) => string | undefined): Record<string, unknown> | null {
+  const topic = (env("NTFY_TOPIC") ?? "").trim();
+  if (!topic) return null;
+  const { fecha, hora } = a.ultimo ? fechaHoraChile(a.ultimo) : { fecha: "—", hora: "—" };
+  const cuando = a.ultimo ? `${fecha} a las ${hora}` : "hace más de un día";
+
+  // Botón 1: correo ya escrito para el equipo (mailto abre la app Mail del iPhone)
+  const para = (env("NTFY_CORREO_PARA") ?? "").split(",").map(x => x.trim()).filter(Boolean);
+  const saludo = (env("NTFY_CORREO_SALUDO") ?? "").trim() || "Hola:";
+  const firma = (env("NTFY_FIRMA") ?? "").trim();
+  const nombresPunto = a.contactos.map(c => c.nombre.trim()).filter(Boolean);
+  const cuerpo = [
+    saludo,
+    "",
+    `Les cuento que el sensor de ${a.sitio} (ID ${a.id}) no envía datos desde el ${cuando}.` +
+      (nombresPunto.length
+        ? ` Voy a coordinar con ${nombresPunto.join(" o ")}, la persona del punto, para revisar los equipos y les cuento cómo sigue.`
+        : " Voy a coordinar con la persona del punto para revisar los equipos y les cuento cómo sigue."),
+    "",
+    "Saludos,",
+    ...(firma ? [firma] : []),
+  ].join("\n");
+  const acciones: Record<string, unknown>[] = [];
+  if (para.length) {
+    acciones.push({
+      action: "view", label: "✉️ Correo al equipo", clear: false,
+      url: `mailto:${para.join(",")}?subject=${encodeURIComponent(`Caída del sensor de ${a.sitio}`)}&body=${encodeURIComponent(cuerpo)}`,
+    });
+  }
+  // Botones 2 y 3: WhatsApp a cada persona del punto (ntfy admite máximo 3 botones)
+  for (const c of a.contactos) {
+    if (acciones.length >= 3) break;
+    const e = enlaceWhatsApp(c, a.sitio, a.ultimo, a.plantillaContacto);
+    if (e) acciones.push({ action: "view", label: `💬 WhatsApp ${e.nombre || a.sitio}`.slice(0, 40), url: e.url, clear: false });
+  }
+
+  return {
+    topic,
+    title: a.confirmada ? `🚨 ${a.sitio} caído` : `⚠️ ${a.sitio} dejó de enviar datos`,
+    message: `${a.sitio} (ID ${a.id}) · último dato: ${cuando} (${haceCuanto(a.ultimo)}).` +
+      (acciones.length ? "" : "\nAgrega NTFY_CORREO_PARA y los contactos del punto para ver los botones."),
+    priority: a.confirmada ? 5 : 4,           // 5 = urgente: suena aunque el iPhone esté en silencio de notificaciones
+    tags: a.confirmada ? ["rotating_light"] : ["warning"],
+    click: "https://senfepin.vercel.app/",
+    actions: acciones,
+  };
+}
+async function enviarNtfy(a: AvisoPush): Promise<number> {
+  const cuerpo = armarNotificacionNtfy(a, k => Deno.env.get(k));
+  if (!cuerpo) return 0;
+  const servidor = (Deno.env.get("NTFY_SERVIDOR") ?? "https://ntfy.sh").replace(/\/+$/, "");
+  const token = Deno.env.get("NTFY_TOKEN") ?? "";
+  try {
+    // Publicar como JSON: se envía a la raíz del servidor, no a /tema
+    const r = await fetch(`${servidor}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(cuerpo),
+    });
+    if (!r.ok) { console.error("ntfy respondió", r.status); return 0; }
+    return 1;
+  } catch (_) {
+    console.error("ntfy no respondió");   // sin el tema: es la "clave" de la suscripción
+    return 0;
+  }
 }
 
 function haceCuanto(d: Date | null): string {
@@ -254,6 +346,19 @@ Deno.serve(async (req) => {
     }
   } catch (e) { console.warn("contactos_puntos no disponible:", e); }
 
+  // Prueba del celular: ?prueba=ntfy manda una notificación de ejemplo con el
+  // primer punto que tenga contacto (o el primero de la red), sin tocar estados.
+  if (new URL(req.url).searchParams.get("prueba") === "ntfy") {
+    const s0 = sitios.find(x => (contactos.get(x.n) ?? []).length) ?? sitios[0];
+    const n = await enviarNtfy({
+      sitio: `${s0.nombre} (PRUEBA)`, id: s0.n, ultimo: new Date(Date.now() - 2 * 3600000), confirmada: true,
+      contactos: contactos.get(s0.n) ?? [], plantillaContacto: cfg.plantillaContacto,
+    });
+    return new Response(JSON.stringify({ ok: n > 0, prueba: "ntfy",
+      detalle: n > 0 ? "Notificación enviada: revisa el iPhone." : "No se envió: revisa el secreto NTFY_TOPIC." }),
+      { status: n > 0 ? 200 : 500, headers: { "Content-Type": "application/json" } });
+  }
+
   for (const s of sitios) {
     // Último dato VÁLIDO del canal: solo cuentan entradas con mediciones
     // reales de MP10/MP2,5 — entradas vacías no mantienen el sensor "en línea".
@@ -327,7 +432,10 @@ Deno.serve(async (req) => {
         const msgI = cfg.plantillaInm
           .replaceAll("{sitio}", s.nombre).replaceAll("{id}", String(s.n))
           .replaceAll("{fecha}", desdeI).replaceAll("{tiempo}", haceCuanto(ultimo));
-        const nI = await enviarAvisos(msgI, dst);
+        const nI = await enviarAvisos(msgI, dst) + await enviarNtfy({
+          sitio: s.nombre, id: s.n, ultimo, confirmada: false,
+          contactos: contactos.get(s.n) ?? [], plantillaContacto: cfg.plantillaContacto,
+        });
         if (nI > 0) {
           await supabase.from("alertas_inmediatas").upsert({ sitio_n: s.n, sitio: s.nombre, enviado_en: new Date().toISOString() });
           avisoInmediato = true;
@@ -359,7 +467,10 @@ Deno.serve(async (req) => {
           .replaceAll("{tiempo}", haceCuanto(ultimo))
           // caída confirmada: enlace para escribirle a la persona del punto (lo envía un administrador)
           + (contactos.get(s.n) ?? []).map(c => lineaContacto(c, s.nombre, ultimo, cfg.plantillaContacto)).join("");
-        enviados = await enviarAvisos(msg, dst);
+        enviados = await enviarAvisos(msg, dst) + await enviarNtfy({
+          sitio: s.nombre, id: s.n, ultimo, confirmada: true,
+          contactos: contactos.get(s.n) ?? [], plantillaContacto: cfg.plantillaContacto,
+        });
         if (enviados > 0) {
           await supabase.from("alertas_enviadas").upsert({
             sitio_n: s.n,

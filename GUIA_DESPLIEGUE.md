@@ -94,6 +94,38 @@ Tiempo total: ~20 minutos.
    traerá un enlace por persona que abre WhatsApp con el mensaje listo; lo envías
    tú desde tu número. También está el botón **Escribir** en esa misma sección.
 
+### 3.7 Alerta al iPhone con ntfy (opcional)
+Cuando una estación deja de enviar datos te llega una notificación push con dos
+tipos de botón: **✉️ Correo al equipo** (abre Mail con el correo ya escrito) y
+**💬 WhatsApp** (abre WhatsApp con el mensaje listo para la persona del punto).
+Nada se envía solo: tú revisas y tocas enviar.
+
+**En el iPhone**
+1. App Store → instala **ntfy** (gratis, de Philipp Heckel).
+2. Ábrela y acepta las notificaciones (si no, no suena nada).
+3. Toca **+** → en *Topic* escribe tu tema (el mismo de `NTFY_TOPIC`) → **Subscribe**.
+   El servidor por defecto (ntfy.sh) sirve; no hace falta cuenta.
+
+**En Supabase** (Edge Functions → Secrets → Add new secret)
+- `NTFY_TOPIC` → un tema largo y difícil de adivinar, p. ej. `senfepin-` + letras al azar.
+  ⚠️ En ntfy.sh cualquiera que conozca el tema puede leer los avisos: no lo publiques.
+- `NTFY_CORREO_PARA` → correos del equipo separados por coma.
+- `NTFY_CORREO_SALUDO` → saludo del correo, p. ej. `Hola Camila y Felipe:`
+- `NTFY_FIRMA` → tu nombre para firmar el correo.
+- (Opcional) `NTFY_SERVIDOR` y `NTFY_TOKEN` si usas un servidor propio o un tema protegido.
+
+**Desplegar y probar**
+1. Vuelve a desplegar la función `vigilante` con el `index.ts` nuevo.
+2. Edge Functions → vigilante → **Test**: agrega a la URL `?prueba=ntfy`
+   (y el header `x-cron-secret` si lo usas) → **Send**.
+3. Debe llegar "🚨 … (PRUEBA) caído" al iPhone. Mantén apretada la notificación
+   para ver los botones y prueba que abran Mail y WhatsApp.
+
+Los botones de WhatsApp salen de **4 · Contactos por punto** (sección 3.6):
+ntfy admite máximo 3 botones, así que se muestran el correo y hasta 2 personas por punto.
+Llega en la siguiente revisión del vigilante (cada 30 min), primero el aviso
+inmediato y luego la caída confirmada.
+
 ---
 
 ## Resumen de URLs finales
